@@ -1,0 +1,36 @@
+version: "3.9"
+services:
+  web:
+    build: .
+    ports:
+      - "8001:8001"
+    env:
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-change-me}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  policy-worker:
+    build: .
+    depends_on:
+      web:
+        condition: service_healthy
+    command: uvicorn liveops.policy_worker:app --host 0.0.0.0 --port 8002
+
+  dispatcher-worker:
+    build: .
+    depends_on:
+      web:
+        condition: service_healthy
+    env:
+      - ADAPTER_TIMEOUT=30
+      - MAX_RETRIES=3
+    command: uvicorn liveops.dispatcher_worker:app --host 0.0.0.0 --port 8003
+
+  test-runner:
+    build: .
+    ports:
+      - "8004:8004"
+    command: uvicorn liveops.test_app:app --host 0.0.0.0 --port 8004
