@@ -104,11 +104,11 @@ Current: 21 tests, 96% line coverage.
 
 ## Roadmap
 
-- [ ] Inbound HTTP server (webhook receiver) with signature verification
-- [ ] Retry with backoff and secondary-channel failover on non-2xx
-- [ ] Config file for webhook URLs (`config.toml`, env var overrides)
-- [ ] Additional adapters: email (SMTP), Telegram
-- [ ] Docker image publish to GHCR on tag
+- [x] Inbound HTTP server with HMAC-SHA256 signature verification (`/events`)
+- [ ] Configurable webhook URLs and signing keys per environment (`.env` / `.toml`)
+- [ ] Exponential backoff + secondary-channel failover on non-2xx responses
+- [ ] Email adapter (SMTP) and Telegram adapter
+- [ ] Multi-worker deployment with Redis-backed audit log compaction
 
 ## License
 
