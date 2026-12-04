@@ -1,0 +1,22 @@
+# LiveOps Multi-channel Ruleset Example
+rules:
+  - name: "P1 Incident Response"
+    priority: 10
+    when: { level: ["P1", "critical"] }
+    actions:
+      discord: "{type: P1 Alert, message: Critical incident detected!}"
+
+  - name: "Standard Incident Flow"
+    priority: 5
+    when: { level: ["P2", "warning"], after_hours: true }
+    actions:
+      slack: "{type: On-Call Alert, channel: #ops-alerts}"
+      discord: "{fallback_route: true, message: After-hours incident queued}"
+
+  - name: "Routine Updates"
+    priority: 1
+    when: { level: ["info", "update"] }
+    actions:
+      all_channels: true
+
+# Usage: Load with PolicyEngine("rulesets/multi-channel.yaml")
