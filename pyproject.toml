@@ -14,13 +14,19 @@ dependencies = [
 ]
 
 [project.scripts]
-liveops-run = "liveops.main:run_orchestrator"
+liveops = "liveops.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.ruff]
-line-length = 88
+line-length = 100
 target-version = "py310"
+
+[tool.ruff.lint]
 select = ["E", "F", "W", "I"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/"]
-minversion = "6.0"
+testpaths = ["tests"]
+pythonpath = ["src"]
+minversion = "7.0"

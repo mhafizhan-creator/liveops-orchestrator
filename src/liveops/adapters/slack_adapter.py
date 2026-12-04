@@ -1,19 +1,34 @@
-"""Slack Webhooks adapter."""
-import requests
-from typing import Dict, Any
+"""Slack connector: posts events through an incoming webhook."""
+from __future__ import annotations
 
-class SlackAdapter:
-    def __init__(self, webhook_url=None):
-        self.webhook_url = webhook_url or ""
-    
-    def send_event(self, event: Dict[str, Any]) -> bool:
-        """Send event via Slack Incoming Webhook."""
-        if not self.webhook_url: return False
-        payload = {"text": f"**LiveOps** *{event.get('type', 'info')}*: {event.get('message', '')}"}
+import time
+from typing import Any
+
+import requests
+
+from .base import BaseAdapter, DeliveryResult
+
+
+class SlackAdapter(BaseAdapter):
+    """Sends events to a Slack channel via webhook URL."""
+
+    platform = "slack"
+
+    def send_event(self, event: dict[str, Any]) -> DeliveryResult:
+        started = time.perf_counter()
+        if not self.configured:
+            return self._result(False, "unconfigured", started, "no webhook_url")
+
+        payload = {
+            "text": (
+                f"*LiveOps* [{event.get('level', 'info').upper()}] "
+                f"{event.get('type', 'notice')}: {event.get('message', '')}"
+            )
+        }
         try:
             resp = requests.post(self.webhook_url, json=payload, timeout=5)
-            return 200 <= resp.status_code < 300
-        except Exception: return False
+        except requests.RequestException as exc:
+            return self._result(False, "error", started, str(exc))
 
-if __name__ == "__main__":
-    print(f"SlackAdapter ready")
+        ok = 200 <= resp.status_code < 300
+        return self._result(ok, "delivered" if ok else f"http_{resp.status_code}", started)
