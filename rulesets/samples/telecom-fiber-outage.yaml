@@ -1,0 +1,32 @@
+# Telecom Fiber Outage Response Rule Set
+ruleset: telecom-fiber-outage
+version: "1.0"
+
+priority: P1
+
+conditions:
+  - field: event.source
+    matches: ["fiber-monitoring", "ocp-system"]
+  - field: alert.severity
+    matches: ["critical", "major"]
+
+actions:
+  # Immediate escalation to operations war room (Discord)
+  - adapter: discord
+    channel: "#ops-war-room"
+    format: "P1 Fiber Outage: {{event.location}} {{event.id}}"
+  
+  # Parallel Slack notification with color-coded status
+  - adapter: slack
+    webhook_url: "{{SECRETS.slack_webhook}}"
+    parse_mode: "markdown"
+    blocks: true
+  
+  # Email blast to regional managers within 10 minutes
+  - adapter: email
+    recipients: ["regional-managers@company.local"]
+    delay_seconds: 60
+
+escalation:
+  timeout_minutes: 5
+  fallback_adapter: telegram

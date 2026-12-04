@@ -1,0 +1,25 @@
+# DevOps Pipeline Alerts with Color-Coded Levels
+ruleset: devops-pipeline-alerts
+version: "1.0"
+
+priority: P3
+
+conditions:
+  - field: alert.type
+    matches: ["pipeline-fail", "security-scan", "resource-critical"]
+
+actions:
+  # Critical security issues only to Slack
+  - adapter: slack
+    webhook_url: "{{SECRETS.slack_security}}"
+    parse_mode: "markdown"
+    blocks: true
+  
+  # Infrastructure incidents to Ops channel (Discord)
+  - adapter: discord
+    channel: "#infra-alerts"
+    format: "{{alert.type}} in {{pipeline.name}} | {{event.location}}"
+
+escalation:
+  timeout_minutes: 20
+  fallback_adapter: email

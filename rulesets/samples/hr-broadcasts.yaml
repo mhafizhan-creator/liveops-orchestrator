@@ -1,0 +1,25 @@
+# HR Broadcasts (Low-Priority Announcements)
+ruleset: hr-broadcasts
+version: "1.0"
+
+priority: P5
+
+conditions:
+  - field: event.category
+    matches: ["policy-update", "benefits-announcement"]
+  - field: recipient.group
+    matches: ["all-staff"]
+
+actions:
+  # Quiet channel for HR comms only (Discord)
+  - adapter: discord
+    channel: "#hr-updates"
+  
+  # Optional Telegram reminder to regional managers if >10% staff affected
+  - adapter: telegram
+    chat_ids: ["{{MANAGER_TELEGRAM_ID}}"]
+    delay_seconds: 30
+
+escalation:
+  timeout_minutes: 60
+  fallback_adapter: null
