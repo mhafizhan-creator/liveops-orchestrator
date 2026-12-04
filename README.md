@@ -1,49 +1,115 @@
 # LiveOps Orchestrator
 
-Multi-channel command bus for teams managing Discord/Slack workspaces at scale. Unifies bot commands, announcements, and incident routing across platforms using a single policy engine.
+A cross-channel command bus for teams running Discord and Slack side by side. One
+ruleset decides where an event goes; the adapters deliver it; every attempt lands in
+an append-only audit log.
 
-## Quick Start
-
-```bash
-git clone https://github.com/YOUR_ORG/liveops-orchestrator.git
-cd liveops-orchestrator && pip install -r requirements.txt
-python src/liveops/main.py run --ruleset rulesets/multi-channel.yaml
+```text
+event ──▶ PolicyEngine ──▶ matching rules (priority order) ──▶ adapters ──▶ Discord / Slack
+                                                             └──▶ logs/audit.jsonl
 ```
 
-## Core Features
+## Status
 
-- **Event-driven policy engine** – Define complex routing rules in YAML (P1 incidents → Discord + Slack + Email)
-- **Failover dispatch** – Automatic retry through secondary channels when rate-limited or timing out
-- **Audit logging** – JSONL audit trail of every dispatched event with delivery status
-- **Adapter abstraction** – Drop-in support for new platforms via the same PolicyEngine interface
+- `v0.1.0` — scaffold: policy engine, Discord + Slack webhook adapters, audit log, CLI.
+- CI: ruff + pytest (coverage gate 60%) + bandit on every push and PR.
 
-## Architecture (Simplified)
+## Quick start
 
-1. **Ingestion Layer:** Webhook/CLI/API accepts events → normalized into single schema
-2. **Policy Engine:** Evaluates ruleset.yaml → returns sorted list of matching routes by priority
-3. **Adapter Layer:** Platform-specific connectors handle actual API calls (Discord REST v10, Slack webhooks)
+```bash
+git clone https://github.com/mhafizhan-creator/liveops-orchestrator.git
+cd liveops-orchestrator
+python -m pip install -r requirements-dev.txt
 
-## Example Ruleset Snippet
+# validate the bundled ruleset
+PYTHONPATH=src python -m liveops.main validate-ruleset rulesets/multi-channel.yaml
+
+# start (loads ruleset, builds adapters, prints readiness)
+PYTHONPATH=src python -m liveops.main run --ruleset rulesets/multi-channel.yaml
+```
+
+Installable entry point (after `pip install -e .`):
+
+```bash
+liveops validate-ruleset rulesets/multi-channel.yaml
+liveops run
+liveops status
+```
+
+## Ruleset format
 
 ```yaml
 rules:
-  - name: "P1 Incident Response"
+  - name: P1 Incident Response
     priority: 10
-    when: { level: ["P1", "critical"] }
+    when:
+      level: [P1, critical]        # exact match, case-insensitive, list = OR
     actions:
-      discord: "{type: P1 Alert, message: Critical incident detected!}"
-      slack: "{channel: #ops-alerts}"
+      discord: {type: alert, message: critical incident}
+      slack: {type: alert}
+
+  - name: After-hours P2
+    priority: 5
+    when:
+      level: P2
+      after_hours: true            # boolean match
+    actions:
+      slack: {type: oncall}
+
+  - name: Message regex
+    priority: 1
+    when:
+      message: {regex: "outage|down"}
+    actions:
+      discord: {type: notice}
 ```
 
-## Development Workflow
+Semantics:
 
-- Lint: `ruff check src/` (88 char line limit enforced)
-- Type safety: `mypy --strict src/liveops/`
-- Test coverage target: ≥60% (`pytest --cov=liveops`)
-- Security scan: `bandit -r src/liveops/`
+- Rules without `when` match everything (use as a low-priority catch-all).
+- Higher `priority` is evaluated first in the returned route list.
+- Every adapter listed under `actions` is attempted; missing adapter configuration
+  is skipped, never counted as success.
+- Invalid rulesets fail with exit code `2` before anything is dispatched.
+
+## Python usage
+
+```python
+from liveops import PolicyEngine
+from liveops.adapters import AuditLog, DiscordAdapter, SlackAdapter
+from liveops.main import dispatch
+
+engine = PolicyEngine("rulesets/multi-channel.yaml")
+adapters = {
+    "discord": DiscordAdapter(webhook_url="https://discord.com/api/webhooks/..."),
+    "slack": SlackAdapter(webhook_url="https://hooks.slack.com/services/..."),
+}
+audit = AuditLog("logs/audit.jsonl")
+
+results = dispatch(engine, {"level": "P1", "message": "fiber cut"}, adapters, audit)
+```
+
+Each `DeliveryResult` carries `platform`, `ok`, `status` (`delivered`, `http_500`,
+`error`, `unconfigured`) and `latency_ms`.
+
+## Development
+
+```bash
+ruff check src/ tests/                                  # lint
+pytest --cov=liveops --cov-report=term-missing -q       # tests + coverage
+bandit -r src/liveops/ -ll                              # security scan
+```
+
+Current: 21 tests, 96% line coverage.
+
+## Roadmap
+
+- [ ] Inbound HTTP server (webhook receiver) with signature verification
+- [ ] Retry with backoff and secondary-channel failover on non-2xx
+- [ ] Config file for webhook URLs (`config.toml`, env var overrides)
+- [ ] Additional adapters: email (SMTP), Telegram
+- [ ] Docker image publish to GHCR on tag
 
 ## License
 
-MIT – see [LICENSE](LICENSE) for details.
-
-[Join the discussion on Discord](https://discord.gg/YOUR_INVITE)
+MIT — see [LICENSE](LICENSE).
