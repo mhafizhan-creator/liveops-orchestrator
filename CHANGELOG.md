@@ -60,6 +60,17 @@ First pass at observability and integrity modules (`health_probes`, `ingest_vali
 `audit_logger`, `graceful_shutdown`, `region_config`). These shipped as skeletal
 implementations and were replaced with working, tested versions in v0.5.0.
 
+n## [v0.4.0] - 2024-12-05
+
+### 📊 Observability
+- /worker-health endpoint exposes pool size, active workers, queue depth.
+
+### 🔒 Integrity
+- JSON Schema ingest validation blocks malformed events.
+
+### ⚙️ Shutdown Safety
+- Graceful drainer bounds flush duration and syncs final audit state.
+
 ## [v0.3.0] - 2024-12-05
 
 ### ✨ Features
