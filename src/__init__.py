@@ -1,9 +1,9 @@
-"""LiveOps Orchestrator: cross-channel command bus."""
-from .liveops.adapters.base import AuditLog, BaseAdapter, DeliveryResult  # noqa
-from .liveops.core.policy import PolicyEngine, RulesetError  # noqa
-from .liveops.main import build_adapters, dispatch, main  # noqa
+"""LiveOps Orchestrator: compatibility facade over the ``liveops`` package."""
+from liveops import __version__
+from liveops.adapters.base import AuditLog, BaseAdapter, DeliveryResult
+from liveops.core.policy import PolicyEngine, RulesetError
+from liveops.main import build_adapters, dispatch, main
 
-__version__ = "0.1.0"
 __all__ = [
     "PolicyEngine",
     "RulesetError",
@@ -13,4 +13,5 @@ __all__ = [
     "BaseAdapter",
     "DeliveryResult",
     "AuditLog",
+    "__version__",
 ]

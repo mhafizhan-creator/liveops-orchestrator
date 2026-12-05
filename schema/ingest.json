@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/mhafizhan-creator/liveops-orchestrator/schema/ingest.json",
+  "title": "LiveOps ingest event",
+  "description": "Canonical payload accepted by the dispatcher /dispatch endpoint.",
+  "type": "object",
+  "required": ["id"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable event identifier assigned by the producer."
+    },
+    "payload": {
+      "type": "object",
+      "description": "Event body forwarded to adapters."
+    },
+    "priority": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "expires_at": {
+      "type": ["number", "null"],
+      "description": "Optional time.monotonic() deadline after which the event is dropped."
+    }
+  }
+}

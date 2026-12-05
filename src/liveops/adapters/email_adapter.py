@@ -1,13 +1,19 @@
 """Email adapter for LiveOps Orchestrator."""
 import smtplib
 import ssl
-from typing import Any, Optional
+from typing import Any
 
 
 class EmailAdapter:
     """SMTP-based email sender with TLS and batch delivery."""
 
-    def __init__(self, webhook_url: str = "", smtp_host: str = "smtp.example.com", port: int = 587, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        webhook_url: str = "",
+        smtp_host: str = "smtp.example.com",
+        port: int = 587,
+        **kwargs: Any,
+    ) -> None:
         self.webhook_url = webhook_url or kwargs.get("webhook_url", "")
         self.smtp_host = smtp_host or kwargs.get("smtp_host", "")
         self.port = port or (465 if not kwargs.get("use_tls") else 25)

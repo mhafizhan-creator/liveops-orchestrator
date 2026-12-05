@@ -1,29 +1,69 @@
 # LiveOps Orchestrator Architecture
 
-## High-level flow
+## Surfaces
 
-1. **Ingestion**: Webhooks (`/events`) receive JSON payloads from upstream systems.
-2. **Policy engine**: Loads `rulesets/multi-channel.yaml`, evaluates conditions, and selects adapters/actions in priority order.
-3. **Dispatch layer**: Calls registered adapters (Discord, Slack, Email, Telegram) with retry/backoff wiring.
-4. **Audit log**: Every call writes JSONL to disk for compliance and forensics.
+| Service | Port | Responsibility |
+|---|---|---|
+| `liveops.webhook_app` | 8001 | Ingest upstream events (`/events`), verify HMAC, sanitise |
+| `liveops.dispatcher_worker` | 8003 | Queue, validate, process, expose health and drain |
+| `liveops.prometheus_exporter` | 9183 | Re-publish `/worker-health` as Prometheus metrics |
+| Prometheus | 9090 | Metrics store |
+| Grafana | 3000 | Dashboards (auto-provisioned) |
 
-## Failure paths & latency budgets
+## Ingestion path
 
-- Adapter timeout defaults: 10s per request; global dispatch budget ≤60s for P1/P2 events
-- Retries (configurable): max_retries=3, base_delay=0.5s, max_delay=8.0s (exponential backoff)
-- Fail-closed on invalid rulesets / missing adapters
+1. `POST /events` reads the raw body, checks the HMAC-SHA256 signature against
+   `WEBHOOK_SECRET` (when configured), strips control characters recursively,
+   and returns a stable event id.
+2. `POST /dispatch` validates the payload against `schema/ingest.json`, then
+   hands an `IngestEvent` to the worker pool. A full queue returns 429 instead
+   of blocking the event loop.
+3. The pool runs `LIVEOPS_WORKERS` consumers over a bounded queue. Each consumer
+   invokes the processor and the processor persists the record through the
+   configured audit sink.
 
-## Latency budgets
+## Policy and dispatch library
 
-| Path                     | Target | Max     |
-|--------------------------|--------|---------|
-| Policy evaluation         | <10ms  | ≤50ms   |
-| Single adapter call       | <200ms | ≤800ms  |
-| Full dispatch (P1/P2)      | <500ms | ≤1.5s   |
+`PolicyEngine` loads a YAML ruleset and returns priority-ordered routes.
+`liveops.main.dispatch` sends the merged event to every matching adapter and
+records a `DeliveryResult` per attempt. Invalid rulesets fail closed with exit
+code 2 before anything is delivered.
 
-All timings are measured in production-like conditions; jitter budget assumed for network partitions and cloud DNS warm-up.
+## Failure behaviour
 
-## Production notes
+- **Full queue** → `submit` returns `False` → HTTP 429. Callers shed load; the
+  loop never blocks.
+- **Processor exception** → counted in `failed`, the worker survives.
+- **Expired event** → dropped at submit or at dequeue, counted as failed.
+- **Shutdown** → `GracefulDrainer` drains the queue with a hard timeout, then
+  flushes the audit sink; anything still stuck is cancelled.
+- **Sink unavailable** → `PartitionedJsonlSink.append` returns `False`; the event
+  counter still advances, so data loss is visible in health metrics.
 
-- Secrets (`WEBHOOK_SECRET`, `RULESET_PATH`) managed via `secrets-manager` or `.env`.
-- Multi-worker deployment recommended: web (uvicorn) + policy-worker + dispatcher-worker per `docker-compose.yml`.
+## Observability contract
+
+`GET /worker-health` returns:
+
+```json
+{
+  "healthy": true,
+  "active_workers": 4,
+  "queue_depth": 0,
+  "processed": 128,
+  "failed": 0,
+  "flush_audit_sink": "idle"
+}
+```
+
+The Prometheus exporter maps these to `orchestrator_workers_active`,
+`orchestrator_queue_depth`, and `orchestrator_audit_flush_draining`, plus
+`orchestrator_health_scrape_ok` so an unreachable dispatcher is visible as a
+metric rather than a gap.
+
+## Deployment notes
+
+- One dispatcher process owns one queue. Horizontal scaling today means sharding
+  producers by tenant or region; a Redis-backed queue is on the roadmap.
+- `LIVEOPS_AUDIT_DIR` must be writable by the service user and treated as
+  sensitive.
+- `/dispatch` is unauthenticated: keep it on a private network.

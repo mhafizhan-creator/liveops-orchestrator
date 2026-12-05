@@ -1,45 +1,35 @@
-version: "3.9"
 services:
   web:
     build: .
     ports:
       - "8001:8001"
-    env:
-      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-change-me}
+    environment:
+      - WEBHOOK_SECRET=${WEBHOOK_SECRET:-}
+      - WEBHOOK_ALLOWED_HOSTS=${WEBHOOK_ALLOWED_HOSTS:-}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
       interval: 30s
       timeout: 10s
       retries: 3
 
-  policy-worker:
-    build: .
-    depends_on:
-      web:
-        condition: service_healthy
-    command: uvicorn liveops.policy_worker:app --host 0.0.0.0 --port 8002
-
   dispatcher-worker:
     build: .
     depends_on:
       web:
         condition: service_healthy
-    env:
-      - ADAPTER_TIMEOUT=30
-      - MAX_RETRIES=3
+    environment:
+      - LIVEOPS_WORKERS=${LIVEOPS_WORKERS:-4}
+      - LIVEOPS_QUEUE_MAX=${LIVEOPS_QUEUE_MAX:-1000}
+      - LIVEOPS_AUDIT_DIR=/var/log/liveops
     command: uvicorn liveops.dispatcher_worker:app --host 0.0.0.0 --port 8003
-
-  test-runner:
-    build: .
-    ports:
-      - "8004:8004"
-    command: uvicorn liveops.test_app:app --host 0.0.0.0 --port 8004
+    volumes:
+      - liveops_logs:/var/log/liveops
 
   prometheus_exporter:
     build: .
     depends_on:
       - dispatcher-worker
-    env:
+    environment:
       - HEALTH_URL=http://dispatcher-worker:8003/worker-health
       - EXPORTER_PORT=9183
     command: python -m liveops.prometheus_exporter
@@ -71,5 +61,6 @@ services:
       - "3000:3000"
 
 volumes:
+  liveops_logs:
   prometheus_data:
   grafana_data:

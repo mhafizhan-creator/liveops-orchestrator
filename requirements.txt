@@ -1,2 +1,6 @@
+fastapi>=0.110
+gunicorn>=21.2
+jsonschema>=4.20
 PyYAML>=6.0
 requests>=2.31.0
+uvicorn[standard]>=0.27

@@ -1,31 +1,70 @@
 # LiveOps Orchestrator
 
+[![CI](https://github.com/mhafizhan-creator/liveops-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/mhafizhan-creator/liveops-orchestrator/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+
 A cross-channel command bus for teams running Discord and Slack side by side. One
 ruleset decides where an event goes; the adapters deliver it; every attempt lands in
 an append-only audit log.
 
 ```text
-event ──▶ PolicyEngine ──▶ matching rules (priority order) ──▶ adapters ──▶ Discord / Slack
-                                                             └──▶ logs/audit.jsonl
+event ──▶ /events (HMAC) ──▶ PolicyEngine ──▶ adapters ──▶ Discord / Slack / email / Telegram
+                                   │
+                                   └──▶ audit sinks (JSONL or Redis)
+
+event ──▶ /dispatch ──▶ WorkerPool (bounded queue) ──▶ processor ──▶ audit sink
+                                   │
+                                   └──▶ /worker-health ──▶ Prometheus ──▶ Grafana
 ```
 
-## Status
+## Status — v0.5.0
 
-- `v0.1.0` — scaffold: policy engine, Discord + Slack webhook adapters, audit log, CLI.
-- CI: ruff + pytest (coverage gate 60%) + bandit on every push and PR.
+Working and tested (80 tests, 88% line coverage):
 
-## Quick start
+- Policy engine: priority-ordered rules, exact/bool/regex matching, fail-closed on invalid rulesets.
+- Adapters: Discord, Slack, email (SMTP), Telegram (pagination + 429 backoff).
+- Webhook ingestion with HMAC-SHA256 signature verification and optional origin allow-list.
+- Async worker pool: bounded queue, non-blocking `submit`, poison-pill shutdown, graceful drain.
+- JSON Schema ingest validation (`schema/ingest.json`).
+- Health probes: `GET /worker-health` on the dispatcher, scraped by a dependency-free Prometheus exporter (`:9183/metrics`).
+- Grafana dashboard, auto-provisioned by `docker compose up`.
+- Audit sinks: partitioned JSONL (default) and Redis batching (optional extra).
+- Region-scoped key prefixes for multi-region deployments.
+
+Known limits, stated plainly:
+
+- The dispatcher pool is per-process: one service instance has its own queue. Multi-process fan-out needs the Redis queue on the roadmap.
+- `/dispatch` has no authentication; run it on a private network or behind a gateway.
+- The Telegram adapter batches chat IDs per API call; it does not split long messages.
+
+## Quick start — Docker
 
 ```bash
-git clone https://github.com/mhafizhan-creator/liveops-orchestrator.git
-cd liveops-orchestrator
+docker compose up --build
+```
+
+| Service | URL | Purpose |
+|---|---|---|
+| web | http://localhost:8001/health | webhook receiver (`/events`) |
+| dispatcher-worker | http://localhost:8003/worker-health | queue, health, drain |
+| prometheus | http://localhost:9090 | metrics store |
+| grafana | http://localhost:3000 | dashboard (admin / admin) |
+
+Grafana provisions the **LiveOps Orchestrator — Worker Health** dashboard automatically.
+
+## Quick start — local
+
+```bash
 python -m pip install -r requirements-dev.txt
 
-# validate the bundled ruleset
+# validate a ruleset
 PYTHONPATH=src python -m liveops.main validate-ruleset rulesets/multi-channel.yaml
 
-# start (loads ruleset, builds adapters, prints readiness)
-PYTHONPATH=src python -m liveops.main run --ruleset rulesets/multi-channel.yaml
+# run the services
+PYTHONPATH=src uvicorn liveops.webhook_app:app --port 8001
+PYTHONPATH=src uvicorn liveops.dispatcher_worker:app --port 8003
+PYTHONPATH=src python -m liveops.prometheus_exporter   # :9183/metrics
 ```
 
 Installable entry point (after `pip install -e .`):
@@ -35,6 +74,20 @@ liveops validate-ruleset rulesets/multi-channel.yaml
 liveops run
 liveops status
 ```
+
+## API
+
+| Endpoint | Method | Behaviour |
+|---|---|---|
+| `/events` | POST | Verify HMAC (when `WEBHOOK_SECRET` is set), sanitise, return 201 + event id |
+| `/dispatch` | POST | Validate against `schema/ingest.json`, enqueue; 202, 422 invalid, 429 queue full |
+| `/worker-health` | GET | `{healthy, active_workers, queue_depth, processed, failed, flush_audit_sink}` |
+| `/drain` | POST | Bounded drain of the queue and audit sink |
+| `/health` | GET | Liveness for both services |
+| `:9183/metrics` | GET | Prometheus text exposition |
+
+Environment: `WEBHOOK_SECRET`, `WEBHOOK_ALLOWED_HOSTS` (comma list),
+`LIVEOPS_WORKERS`, `LIVEOPS_QUEUE_MAX`, `LIVEOPS_AUDIT_DIR`.
 
 ## Ruleset format
 
@@ -96,19 +149,16 @@ Each `DeliveryResult` carries `platform`, `ok`, `status` (`delivered`, `http_500
 
 ```bash
 ruff check src/ tests/                                  # lint
-pytest --cov=liveops --cov-report=term-missing -q       # tests + coverage
+pytest --cov=liveops --cov-report=term-missing -q       # tests + coverage gate (60%)
 bandit -r src/liveops/ -ll                              # security scan
 ```
 
-Current: 21 tests, 96% line coverage.
-
 ## Roadmap
 
-- [x] Inbound HTTP server with HMAC-SHA256 signature verification (`/events`)
-- [ ] Configurable webhook URLs and signing keys per environment (`.env` / `.toml`)
-- [ ] Exponential backoff + secondary-channel failover on non-2xx responses
-- [ ] Email adapter (SMTP) and Telegram adapter
-- [ ] Multi-worker deployment with Redis-backed audit log compaction
+- [ ] Redis-backed queue so any dispatcher replica can consume the same work
+- [ ] Per-tenant rate limiting on `/dispatch`
+- [ ] Helm chart and Kubernetes probes
+- [ ] Message splitting for the Telegram adapter
 
 ## License
 

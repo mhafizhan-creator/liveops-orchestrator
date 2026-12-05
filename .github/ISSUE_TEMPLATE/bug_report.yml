@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a reproducible defect
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please do not include secrets, tokens, or customer data.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `liveops --version` or the image tag
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - webhook_app (/events)
+        - dispatcher_worker (/dispatch, /worker-health)
+        - prometheus_exporter
+        - policy engine / rulesets
+        - adapters (Discord / Slack / email / Telegram)
+        - audit sinks
+        - packaging / Docker
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Minimal steps, exact commands, payloads or ruleset snippets
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include the traceback or log lines
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Python version, Docker version, deployment mode

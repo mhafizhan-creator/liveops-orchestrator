@@ -1,53 +1,131 @@
-"""Multi-worker async pool with backpressure and poison-pill shutdown."""
-import asyncio
-from dataclasses import dataclass, field as datafield
-from typing import Any, Callable, Optional
+"""Bounded async worker pool with backpressure and graceful drain."""
+from __future__ import annotations
 
-@dataclass
+import asyncio
+import time
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Optional
+
+Processor = Callable[["IngestEvent", int], Awaitable[None]]
+
+
+@dataclass(slots=True)
 class IngestEvent:
+    """One unit of work handed to the pool."""
+
     id: str
-    payload: dict[str, Any]
+    payload: dict[str, Any] = field(default_factory=dict)
     priority: int = 0
-    expires_at: Optional[float] = None
+    expires_at: Optional[float] = None  # time.monotonic() deadline
+
+
+class PoisonPill:
+    """Sentinel that tells a worker loop to exit."""
 
 
 class WorkerPool:
-    """Worker pool with bounded concurrency and graceful shutdown."""
-    def __init__(self, max_workers: int = 4):
-        self.max_workers = max(1, max_workers)
-        self.semaphore: asyncio.Semaphore | None = None
-        self.shutdown_event: asyncio.Event | None = None
+    """Fixed-size consumer pool over a bounded queue.
 
+    ``submit`` never blocks: a full queue returns ``False`` so callers can shed
+    load instead of stalling the event loop. ``drain`` waits for in-flight work,
+    ``stop`` drains then joins every worker with a hard timeout.
+    """
+
+    def __init__(
+        self,
+        processor: Optional[Processor] = None,
+        max_workers: int = 4,
+        queue_maxsize: int = 1000,
+    ) -> None:
+        self.processor = processor
+        self.max_workers = max(1, int(max_workers))
+        self.queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=max(1, int(queue_maxsize)))
+        self.processed = 0
+        self.failed = 0
+        self._workers: list[asyncio.Task[None]] = []
+        self._running = False
+
+    # -- state -----------------------------------------------------------
+    @property
+    def running(self) -> bool:
+        return self._running
+
+    @property
+    def queue_depth(self) -> int:
+        return self.queue.qsize()
+
+    @property
+    def active_workers(self) -> int:
+        return sum(1 for task in self._workers if not task.done())
+
+    # -- lifecycle -------------------------------------------------------
     async def start(self) -> None:
-        self.semaphore = asyncio.Semaphore(max(1, self.max_workers))
-        self.shutdown_event = asyncio.Event()
-        for i in range(self.max_workers):
-            asyncio.create_task(self._worker(i))
+        if self._running:
+            return
+        self._running = True
+        self._workers = [
+            asyncio.create_task(self._worker(i), name=f"liveops-worker-{i}")
+            for i in range(self.max_workers)
+        ]
 
     async def _worker(self, worker_id: int) -> None:
         while True:
-            event = await self.shutdown_event.wait_for(timeout=0.5)
-            if event is None:
-                break
-            await self.semaphore.acquire()
+            item = await self.queue.get()
             try:
-                await asyncio.wait_for(event.process(worker_id), timeout=3.0)
-            except (asyncio.TimeoutError, Exception):
-                pass
+                if isinstance(item, PoisonPill):
+                    return
+                if item.expires_at is not None and time.monotonic() > item.expires_at:
+                    self.failed += 1
+                    continue
+                if self.processor is not None:
+                    await self.processor(item, worker_id)
+                self.processed += 1
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # a bad event must never kill its worker
+                self.failed += 1
+            finally:
+                self.queue.task_done()
 
-    async def ingest(self, event: IngestEvent | None = None, callback: Optional[Callable] = None) -> bool:
-        """Ingest event with priority scheduling support."""
-        if event is not None and event.expires_at is not None and asyncio.get_event_loop().time() > event.expires_at:
+    async def submit(self, event: IngestEvent) -> bool:
+        """Enqueue without blocking. ``False`` means rejected (full/stopped/expired)."""
+        if not self._running:
             return False
-        await self.semaphore.acquire()
+        if event.expires_at is not None and time.monotonic() > event.expires_at:
+            return False
         try:
-            if callback:
-                await callback(IngestEvent(id=event.id if event else "anon", payload={}))
+            self.queue.put_nowait(event)
+        except asyncio.QueueFull:
+            return False
+        return True
+
+    async def drain(self, timeout: float = 5.0) -> bool:
+        """Wait for the queue to empty. ``False`` means the deadline was hit."""
+        if not self._running:
             return True
-        finally:
-            self.semaphore.release()
+        try:
+            await asyncio.wait_for(self.queue.join(), timeout=timeout)
+        except asyncio.TimeoutError:
+            return False
+        return True
 
-
-class PoisonPill(Exception):
-    """Signals immediate worker shutdown."""
-    pass
+    async def stop(self, drain_timeout: float = 5.0) -> None:
+        """Drain, then terminate every worker; a stuck worker is cancelled."""
+        if not self._running:
+            return
+        await self.drain(drain_timeout)
+        self._running = False
+        for _ in self._workers:
+            try:
+                self.queue.put_nowait(PoisonPill())
+            except asyncio.QueueFull:
+                break
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*self._workers, return_exceptions=True), timeout=2.0
+            )
+        except asyncio.TimeoutError:
+            for task in self._workers:
+                task.cancel()
+            await asyncio.gather(*self._workers, return_exceptions=True)
+        self._workers = []

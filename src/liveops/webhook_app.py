@@ -1,11 +1,13 @@
-"""FastAPI service that exposes the webhook receiver."""
+"""FastAPI webhook receiver for upstream event sources."""
+from __future__ import annotations
 
+import hashlib
 import json
-from typing import Optional
+from typing import Any, Optional
 
-import uvicorn
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
 
+from . import __version__
 from .webhook_server import (
     build_audit_entry,
     normalize_event,
@@ -16,73 +18,61 @@ from .webhook_server import (
 app = FastAPI(
     title="LiveOps Orchestrator Webhook",
     description="Ingestion endpoint for upstream event sources.",
-    version="0.1.0",
+    version=__version__,
 )
 
 
 @app.get("/health")
-async def health_check():
-    """Health and readiness probe."""
-    return {"status": "healthy", "service": "liveops-orchestrator"}
+async def health_check() -> dict[str, Any]:
+    return {"status": "healthy", "service": "liveops-orchestrator", "version": __version__}
 
 
 @app.get("/metrics")
-async def metrics_endpoint():
-    """Basic Prometheus-compatible metrics endpoint."""
-    return {
-        "service": "liveops-orchestrator",
-        "version": "0.1.0",
-        "ready": True,
-    }
+async def metrics_endpoint() -> dict[str, Any]:
+    return {"service": "liveops-orchestrator", "version": __version__, "ready": True}
 
 
-@app.post("/events")
+def _event_id(event: dict[str, Any]) -> str:
+    canonical = json.dumps(event, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(canonical).hexdigest()[:32]
+
+
+@app.post("/events", status_code=201)
 async def ingest_event(
-    body: dict,
-    x_signature: Optional[str] = None,
-    x_origin: Optional[str] = None,
-):
+    request: Request,
+    x_signature: Optional[str] = Header(default=None),
+    x_origin: Optional[str] = Header(default=None),
+) -> dict[str, Any]:
+    """Ingest one upstream event.
+
+    The HMAC is computed over the exact request bytes. Invalid JSON or a
+    non-object body returns 422; a bad signature or disallowed origin returns 401.
     """
-    Ingest an event from an upstream system.
-
-    - `x-signature`: HMAC-SHA256 hex digest of raw JSON body (no pretty-print).
-      If present and valid, the response includes `"signature_verified": true`.
-      Missing/invalid signatures are accepted to avoid vendor lock-in.
-
-    - `x-origin`: Optional host header for allow-listing origins. Ignored if missing.
-
-    Returns:
-        - 201 with canonicalized event + audit entry (for tracing).
-        - 422 on malformed JSON or non-object payload.
-    """
-    # Normalize incoming shape
+    raw_body = await request.body()
     try:
-        raw = normalize_event(body)
-    except TypeError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        body: Any = json.loads(raw_body or b"{}")
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=422, detail="invalid_json") from exc
 
-    # Signature check (fail-open per spec)
-    sig_ok = verify_signature(
-        json.dumps(raw, sort_keys=True).encode("utf-8"), x_signature or ""
-    )
-    if not sig_ok:
-        raise HTTPException(
-            status_code=422,
-            detail="signature_verification_failed",
-        )
+    try:
+        event = normalize_event(body)
+    except TypeError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    # Origin allow-list (fail-open)
+    if not verify_signature(raw_body, x_signature or ""):
+        raise HTTPException(status_code=401, detail="signature_verification_failed")
     if not validate_origin(x_origin):
-        pass  # silently accept; in prod you'd tighten this
+        raise HTTPException(status_code=401, detail="origin_not_allowed")
 
-    audit = build_audit_entry(str(hash(json.dumps(raw))), x_signature or None)
-
+    event_id = _event_id(event)
     return {
-        "event_id": str(hash(json.dumps(raw))),
-        "signature_verified": sig_ok,
-        **audit,
+        "event_id": event_id,
+        "signature_verified": bool(x_signature),
+        **build_audit_entry(event_id, x_signature),
     }
 
 
 if __name__ == "__main__":
-    uvicorn.run("webhook_server:app", host="0.0.0.0", port=8000, reload=False)
+    import uvicorn
+
+    uvicorn.run("liveops.webhook_app:app", host="0.0.0.0", port=8001)  # nosec B104 - container service

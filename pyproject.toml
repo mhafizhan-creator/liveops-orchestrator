@@ -4,14 +4,32 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "liveops-orchestrator"
-version = "0.1.0"
-description = "Cross-channel command bus for Discord/Slack teams"
+version = "0.5.0"
+description = "Cross-channel command bus for Discord and Slack with a policy engine and audit trail"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.10"
+authors = [{ name = "LiveOps Contributors" }]
+keywords = ["discord", "slack", "orchestrator", "webhooks", "audit", "devops"]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Framework :: FastAPI",
+]
 dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "gunicorn>=21.2",
+    "jsonschema>=4.20",
     "PyYAML>=6.0",
     "requests>=2.31.0",
 ]
+
+[project.optional-dependencies]
+redis = ["redis>=5.0"]
 
 [project.scripts]
 liveops = "liveops.main:main"
@@ -30,3 +48,6 @@ select = ["E", "F", "W", "I"]
 testpaths = ["tests"]
 pythonpath = ["src"]
 minversion = "7.0"
+
+[tool.coverage.run]
+source = ["liveops"]

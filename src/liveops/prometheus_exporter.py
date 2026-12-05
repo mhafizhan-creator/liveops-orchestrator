@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import time
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Lock
@@ -19,6 +20,9 @@ from threading import Lock
 HEALTH_URL = os.environ.get("HEALTH_URL", "http://localhost:8003/worker-health")
 EXPORTER_PORT = int(os.environ.get("EXPORTER_PORT", "9183"))
 CACHE_TTL_S = 1.0
+
+if urllib.parse.urlparse(HEALTH_URL).scheme not in {"http", "https"}:
+    raise ValueError(f"HEALTH_URL must be an http(s) URL, got {HEALTH_URL!r}")
 
 _lock = Lock()
 _cache: dict = {}
@@ -28,7 +32,7 @@ _cached_at: float = 0.0
 def _fetch_health() -> dict:
     """Return the orchestrator health body, or {} when it cannot be reached."""
     try:
-        with urllib.request.urlopen(HEALTH_URL, timeout=2) as resp:
+        with urllib.request.urlopen(HEALTH_URL, timeout=2) as resp:  # nosec B310 - scheme validated above
             if resp.status == 200:
                 return json.loads(resp.read().decode() or "{}")
     except Exception:
@@ -55,7 +59,7 @@ def render_metrics() -> str:
 
     return "\n".join(
         [
-            "# HELP orchestrator_health_scrape_ok 1 when /worker-health answered on the last scrape.",
+            "# HELP orchestrator_health_scrape_ok 1 when /worker-health answered.",
             "# TYPE orchestrator_health_scrape_ok gauge",
             f'orchestrator_health_scrape_ok{{endpoint="{HEALTH_URL}"}} {int(ok)}',
             "# HELP orchestrator_workers_active Worker tasks currently alive in the pool.",
@@ -91,7 +95,7 @@ class _Handler(BaseHTTPRequestHandler):
 
 def main() -> None:
     print(f"exporter: {HEALTH_URL} -> 0.0.0.0:{EXPORTER_PORT}/metrics", flush=True)
-    HTTPServer(("0.0.0.0", EXPORTER_PORT), _Handler).serve_forever()
+    HTTPServer(("0.0.0.0", EXPORTER_PORT), _Handler).serve_forever()  # nosec B104 - container service
 
 
 if __name__ == "__main__":
