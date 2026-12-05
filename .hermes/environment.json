@@ -3,7 +3,8 @@
   "kind": "fastapi",
   "bootstrap": [
     "python -m pip install -r requirements-dev.txt",
-    "python -m pip install -e ."
+    "python -m pip install -e .",
+    "python -m pip install PyYAML"
   ],
   "build": [],
   "test": ["python -m pytest -q"],
