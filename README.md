@@ -1,10 +1,10 @@
 # LiveOps Orchestrator
 
-[![CI](https://github.com/mhafizhan-creator/liveops-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/mhafizhan-creator/liveops-orchestrator/actions/workflows/ci.yml)
+[![CI](https://github.com/{your-org}/liveops-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/{your-org}/liveops-orchestrator/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
-[![Tests: 80 passing](https://img.shields.io/badge/tests-80%20passing-brightgreen.svg)](https://github.com/mhafizhan-creator/liveops-orchestrator/actions/workflows/ci.yml)
-[![Coverage: 87%](https://img.shields.io/badge/coverage-87%25-success.svg)](https://github.com/mhafizhan-creator/liveops-orchestrator/actions/workflows/ci.yml)
+[![Tests: 80 passing](https://img.shields.io/badge/tests-80%20passing-brightgreen.svg)](https://github.com/{your-org}/liveops-orchestrator/actions/workflows/ci.yml)
+[![Coverage: 87%](https://img.shields.io/badge/coverage-87%25-success.svg)](https://github.com/{your-org}/liveops-orchestrator/actions/workflows/ci.yml)
 
 **The smart mailroom for your computer messages.**
 
@@ -119,7 +119,7 @@ flowchart TD
 ## Quick Start — Docker (recommended)
 
 ```bash
-git clone https://github.com/mhafizhan-creator/liveops-orchestrator.git
+git clone https://github.com/{your-org}/liveops-orchestrator.git
 cd liveops-orchestrator
 docker compose up --build
 ```
