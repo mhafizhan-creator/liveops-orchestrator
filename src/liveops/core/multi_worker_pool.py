@@ -23,6 +23,10 @@ class PoisonPill:
     """Sentinel that tells a worker loop to exit."""
 
 
+# Singleton health handler injected by WorkerPool at runtime.
+_worker_health = None  # type: ignore
+
+
 class WorkerPool:
     """Fixed-size consumer pool over a bounded queue.
 
@@ -44,6 +48,7 @@ class WorkerPool:
         self.failed = 0
         self._workers: list[asyncio.Task[None]] = []
         self._running = False
+
 
     # -- state -----------------------------------------------------------
     @property
@@ -109,6 +114,23 @@ class WorkerPool:
             return False
         return True
 
+    # -- health probe ------------------------------------------------------
+    @property
+    def health_probe(self) -> "WorkerPoolHealth":
+        """Singleton probe for this pool. Lazily created."""
+        if not hasattr(self, "_probe"):
+            from . import health_probes as hp  # noqa: F401
+
+            self._probe = hp.WorkerPoolHealth(pool=self)
+        return self._probe
+
+    async def snapshot_health(self) -> dict[str, Any]:
+        """Return Prometheus-scrappable snapshot. No imports needed at call time."""
+        return self.health_probe.snapshot()
+
+
+
+    # -- lifecycle -------------------------------------------------------
     async def stop(self, drain_timeout: float = 5.0) -> None:
         """Drain, then terminate every worker; a stuck worker is cancelled."""
         if not self._running:
