@@ -6,6 +6,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Optional
 
+if False:  # TYPE_CHECKING for ruff without importing at runtime
+    from .health_probes import WorkerPoolHealth  # noqa: F401
+
 Processor = Callable[["IngestEvent", int], Awaitable[None]]
 
 
