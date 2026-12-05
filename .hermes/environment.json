@@ -1,0 +1,17 @@
+{
+  "name": "LiveOps Orchestrator",
+  "kind": "fastapi",
+  "bootstrap": [
+    "python -m pip install -r requirements-dev.txt",
+    "python -m pip install -e ."
+  ],
+  "build": [],
+  "test": ["python -m pytest -q"],
+  "start": "uvicorn liveops.webhook_app:app --host 127.0.0.1 --port 8001",
+  "port": 8001,
+  "readinessPath": "/health",
+  "evidence": [
+    "Webhook service on 8001; readiness at /health returns {status, service, version}",
+    "Dispatcher pool and worker health verified separately via tests/test_dispatcher_worker.py"
+  ]
+}
