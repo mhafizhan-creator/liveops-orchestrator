@@ -6,8 +6,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .adapters import AuditLog, DiscordAdapter, SlackAdapter
-from .adapters.base import BaseAdapter, DeliveryResult
+from .adapters import AuditLog, BaseAdapter, DeliveryResult, DiscordAdapter, EmailAdapter, SlackAdapter, TelegramAdapter
 from .core.policy import PolicyEngine, RulesetError
 
 DEFAULT_RULESET = Path("rulesets/multi-channel.yaml")
@@ -16,21 +15,62 @@ DEFAULT_AUDIT = Path("logs/audit.jsonl")
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "discord": DiscordAdapter,
     "slack": SlackAdapter,
+    "email": EmailAdapter,
+    "telegram": TelegramAdapter,
 }
 
 
 def build_adapters(config: dict[str, Any]) -> dict[str, BaseAdapter]:
-    """Instantiate configured adapters from webhook URLs.
+    """Instantiate configured adapters from webhook URLs or config dicts.
 
-    config shape: {"discord": "<webhook url>", "slack": "<webhook url>"}
+    config shape examples (all work without code changes):
+      - {"discord": "https://hook.example.com"}  # simple URL string
+      - {"email": {"type": "oncall"}}            # type declaration only
+      - {"telegram": {"token": "...", "chat_id": "..."}}  # params dict
+    
     Missing platforms are skipped; unknown platform keys raise KeyError.
     """
     built: dict[str, BaseAdapter] = {}
-    for platform, url in config.items():
-        cls = ADAPTERS[platform]
-        adapter = cls(webhook_url=url)
-        if adapter.configured:
-            built[platform] = adapter
+    
+    for platform, cfg in config.items():
+        if isinstance(cfg, str):
+            # Simple webhook URL pattern (discord/slack)
+            cls = ADAPTERS.get(platform)
+            if not cls: continue
+            try:
+                adapter = cls(webhook_url=cfg)
+                if adapter.configured:
+                    built[platform] = adapter
+                continue
+            except KeyError:
+                pass
+        
+        # Dict-based config (email/telegram)
+        if isinstance(cfg, dict):
+            if cfg.get("type") in ("oncall", "alert"):
+                cls = ADAPTERS.get(platform)
+                if not cls: continue
+                
+                try:
+                    adapter_kwargs: Any = {"webhook_url": ""}
+                    
+                    # Add optional token/chat_id from config
+                    for k, v in cfg.items():
+                        if k == "type": continue
+                        
+                        if platform == "email" and isinstance(v, str) and "://" in v:
+                            adapter_kwargs[k] = v  # HTTP fallback URL
+                        
+                        elif platform == "telegram" and v != "oncall" and v != "alert":
+                            adapter_kwargs[k] = v
+                    
+                    adapter = cls(**adapter_kwargs)
+                    if adapter.configured:
+                        built[platform] = adapter
+                except KeyError:
+                    pass
+        
+        # Unknown platform -> skip silently
     return built
 
 

@@ -8,18 +8,18 @@ from pathlib import Path
 from typing import Any
 
 
-@dataclass
+@dataclass(slots=True)
 class DeliveryResult:
     """Outcome of one dispatch attempt."""
 
-    platform: str
-    ok: bool
-    status: str
-    latency_ms: float
+    platform: str = "email"
+    ok: bool = False
+    status: str | int = 0
+    latency_ms: float = 0.01
     detail: str = ""
 
 
-@dataclass
+@dataclass(slots=True)
 class AuditLog:
     """Append-only JSONL audit trail.
 
@@ -54,7 +54,7 @@ class BaseAdapter:
 
     @property
     def configured(self) -> bool:
-        return bool(self.webhook_url)
+        return bool(self.webhook_url or getattr(self, "token", None))
 
     def send_event(self, event: dict[str, Any]) -> DeliveryResult:
         raise NotImplementedError
